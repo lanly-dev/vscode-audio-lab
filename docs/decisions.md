@@ -167,3 +167,110 @@ Record: date · what · why · alternatives rejected. One entry per meaningful c
   `data chunk size / byte rate`). Validation runs before the path is saved
   to settings and fires `onDidChangeTreeData` only on success, so an
   invalid selection leaves the previous reference intact.
+- 2026-11-20 · Voice recorder status bar button added:
+  New `audio-lab.showVoiceRecorder` setting (default true) controls visibility
+  of a `$(record)` status bar item bound to `audio-lab.ncp.recordVoiceItem`.
+  Clicking records 10 seconds of audio from the default microphone using ffmpeg
+  (`-f dshow -i audio=Microphone -t 10 -ac 1 -ar 16000 -y`), saves it as a WAV
+  file in the workspace root (or home directory if no workspace), and auto-sets
+  it as the voice reference via `setTtsRefVoice()`. Recording state is tracked
+  to prevent concurrent recordings; the status bar icon spins while recording.
+  The recorder logic lives in `src/voiceRecorder.ts` (`VoiceRecorder` class),
+  separated from `src/treeview.ts` for modularity. The tree view creates the
+  `VoiceRecorder` instance in `createOrGet()` and passes `setTtsRefVoice` as
+  the completion callback so recordings are auto-registered as voice references.
+
+- 2026-11-20 · Voice recorder now checks ffmpeg availability before recording:
+  `checkFfmpegAvailable()` runs `ffmpeg -version` first; if ffmpeg is not on
+  PATH, a clear error message is shown instead of a cryptic spawn failure.
+  There is no reliable pure-Node.js microphone recording solution without native
+  dependencies (packages like `node-record-lpcm16` require SoX build tools, and
+  the Web Audio API is browser-only), so ffmpeg remains the dependency.
+
+- 2026-11-20 · Voice recorder dependency changed from system ffmpeg to EMC
+  extension: `checkEmcAvailable()` now checks that
+  `lanly-dev.easymediaconverter` is installed and at least version 3.1.0,
+  offering to install/update it if missing. This follows the same pattern as
+  `cropAudioSample()` in `src/utils.ts`. Voice recording still uses ffmpeg
+  directly via `child_process.spawn` (EMC exposes no record command), but EMC
+  is the declared dependency so users get ffmpeg bundled rather than needing
+  a system installation.
+- 2026-11-24 · Voice recorder dependency changed again (supersedes the EMC
+  entry above): recording now runs in a bundled native helper,
+  `audiolab-recorder` — ~150 lines of C on vendored miniaudio 0.11.22
+  (`native/`), one binary per platform in `bin/<platform>-<arch>/`
+  (WASAPI/CoreAudio/ALSA-Pulse from miniaudio). The EMC gate was removed:
+  EMC never put an ffmpeg on the extension host's PATH (it keeps its own
+  private copy and exposes no record command), so the old check passed
+  while the `spawn('ffmpeg', ...)` it guarded still failed — and its
+  `dshow` arguments were Windows-only anyway. The helper writes the WAV
+  by hand (fixed 44-byte PCM header): in miniaudio 0.11.22 the WAV
+  encoder backend sits under the decoding gate, so `MA_NO_DECODING`
+  silently removes it; writing the one fixed format (16 kHz mono s16)
+  directly keeps every size trim on (~335 KB stripped on Linux vs tens
+  of MB for an ffmpeg bundle). `VoiceRecorder` now takes the extension
+  path, resolves the platform binary, surfaces its stderr on failure,
+  and confirms the output file exists before firing the completion
+  callback. Binaries for other platforms build with `native/build.sh` /
+  `native/build.bat`; `native/` is excluded from the VSIX.
+- 2026-11-24 · Recorder binaries ship as ONE combined file (Lan's call):
+  `bin/audiolab-recorder-all` — a small index (magic `ALREC1`, per-entry
+  platform key + offset/length) followed by every platform's binary
+  concatenated, packed by `native/pack.mjs`. At ~335 KB per platform the
+  total is insignificant, so there are no per-platform packages: the
+  extension reads the index, extracts its own platform's binary into
+  global storage (file name carries a hash of the payload, so a refreshed
+  bundle never leaves a stale binary), chmods it, and runs it. The
+  per-platform `bin/<platform>-<arch>/` folders are now build
+  intermediates (gitignored); the bundle is the only tracked artifact,
+  and `pack.mjs` prints exactly which platforms it contains — a bundle
+  missing a platform fails that platform with an error naming what IS
+  inside, not a silent no-op.
+- 2026-11-26 · Voice recorder backend swapped to the Voica all-in-one
+  binary (supersedes both 2026-11-24 entries above): recording now runs
+  `bin/voica-all.com` (~5 MB), an Actually Portable Executable built by
+  the separate `voica` project (lanly-dev/voica) — one file that runs on
+  Windows, macOS and Linux, containing the three per-OS Voica hosts
+  (WAMR interpreter + miniaudio bridge) plus the `recorder.wasm` app; at
+  run time it extracts its own platform's host and records through it.
+  The bundled helper grew into that runtime, so `native/` and
+  `bin/audiolab-recorder-all` are removed: the recorder's source of truth
+  now lives in the voica repo, and refreshing the recorder means dropping
+  in a newly built `voica-all.com`. `VoiceRecorder` copies the binary
+  into global storage under a content-hash name (`.exe` on Windows,
+  where the APE runs under either name; chmod 755 elsewhere) and spawns
+  it with `--seconds 10 --out <path>`, the host-side overrides the Voica
+  host accepts. The recording contract is unchanged: 10 s, 16 kHz mono
+  s16 WAV, stderr surfaced on failure, output-file existence confirmed
+  before the completion callback, and `setTtsRefVoice`'s WAV validation
+  remains the backstop against a silent null-device recording.
+  Trade-off: the shipped binary grows from ~0.34 MB to ~5 MB in exchange
+  for one artifact maintained as its own project, instead of per-platform
+  helpers packed by hand.
+- 2026-11-26 · Recorder failure handling hardened after the first Windows
+  run failed with a bare "Recorder exited with code 256": the extension
+  captured only stderr, but the Voica host reports on stdout, so the real
+  error was swallowed (256 is a raw `system()` wait status — host exit 1
+  shifted — leaking through the launcher). `recordVoice` now captures
+  both streams and surfaces them on failure, and trusts the artifact over
+  the exit code: a WAV at the (run-unique) output path counts as success
+  even on a nonzero exit, with the completion callback's WAV validation
+  as the backstop against a partial file.
+- 2026-11-26 · Record into global storage, move into the workspace
+  (fixes the Windows "Recorder exited with code 256"): the Voica
+  launcher re-quotes its arguments into a `system()` command line, and
+  the host rejects a workspace `--out` path it dislikes with EINVAL
+  before the app runs — the launcher then surfaces the host's exit 1 as
+  a raw wait status, 256. Reproduced outside VS Code with an illegal
+  path; a controlled path records fine. `recordVoice` now spawns the
+  recorder with `cwd` = global storage and a bare `--out` file name
+  (nothing to reject), then copies the finished WAV into the workspace
+  folder and deletes the staging copy. End state unchanged: the WAV
+  lands in the workspace and the callback validates it as before.
+- 2026-11-26 · Same fix, simpler shape (Lan's question — why stage in
+  global storage at all?): the staging + copy detour is gone. The
+  recorder now spawns with `cwd` = the workspace folder and the same
+  bare `--out` file name, so the WAV is born in the workspace as
+  originally designed; the folder path travels as an OS parameter (the
+  working directory), never as command-line text for the launcher to
+  mangle. Verified with a spaced folder name as the working directory.
