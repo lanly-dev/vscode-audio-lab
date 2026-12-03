@@ -288,3 +288,18 @@ Record: date · what · why · alternatives rejected. One entry per meaningful c
   encoded (nonzero, distinct per host code; plain on Unix) — the
   reliable channel is stderr, which `recordVoice` already surfaces
   first, and success is still judged by the WAV artifact.
+- 2026-12-03 · Updated `recordVoice` for the refreshed direct-spawn Voica
+  launcher: pass the absolute workspace output path directly to `--out`
+  instead of relying on `cwd` plus a bare filename to avoid the old
+  `system()` argument-requoting issue. Updated the exit-code note to
+  reflect the Windows launcher's encoded host codes. The output
+  existence check and completion callback validation remain unchanged.
+- 2026-12-03 · Refreshed `bin/voica-all.com` from upstream Voica v0.0.4
+  (4,668,493 bytes; SHA-256
+  `f32bd27c74f45ddeaa616a6ca71c789526fd200251cb3a55ab9963fbcfa184aa`).
+  This release adds the all-in-one runtime/app mode while retaining the
+  recorder CLI used here. Verified the downloaded checksum and that the
+  bundled executable reports `voica 0.0.4`.
+- 2026-12-03 · Removed `bin/*/` from `.gitignore`: Audio Lab now ships the
+  Voica all-in-one binary directly in `bin/`; it no longer generates the
+  per-platform build directories this pattern was added to exclude.
