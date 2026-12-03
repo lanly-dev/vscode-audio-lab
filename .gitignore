@@ -1,6 +1,6 @@
 .vscode-test/
 *.vsix
-bin/*/
+bin/*.wav
 dist
 node_modules
 out

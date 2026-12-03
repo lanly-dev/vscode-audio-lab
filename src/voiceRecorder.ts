@@ -91,18 +91,8 @@ export class VoiceRecorder {
       const fileName = `voice-ref-${Date.now()}.wav`
       const finalPath = path.join(workspaceRoot, fileName)
 
-      // Record in the workspace, but pass the folder as the process's
-      // working directory and --out as a bare file name. The Voica
-      // launcher re-quotes its arguments into a system() command line,
-      // and a workspace path inside that string gets rejected ("Invalid
-      // argument") before the app even runs — surfaced as exit code 256,
-      // the host's 1 in wait-status form. As a working directory the
-      // path travels as an OS parameter instead of command-line text,
-      // and the bare name gives the chain nothing to mangle.
       await new Promise<void>((resolve, reject) => {
-        const proc = spawn(recorder, ['--seconds', String(RECORD_SECONDS), '--out', fileName], {
-          cwd: workspaceRoot
-        })
+        const proc = spawn(recorder, ['--seconds', String(RECORD_SECONDS), '--out', finalPath])
         let stdout = ''
         let stderr = ''
         proc.stdout.on('data', (chunk: Buffer) => {
@@ -112,11 +102,8 @@ export class VoiceRecorder {
           stderr += chunk.toString()
         })
         proc.on('close', (code: number | null) => {
-          // Trust the artifact over the exit code: the Voica launcher can
-          // surface a mangled status (e.g. a raw system() wait status, 256
-          // for a host exit of 1) even when the host wrote a complete WAV.
-          // The file name is unique to this run, so a file here is this
-          // run's work; the completion callback validates the WAV itself.
+          // The Windows launcher may encode host exit codes. The output path
+          // is unique to this run, and the completion callback validates the WAV.
           if (code === 0 || fs.existsSync(finalPath)) resolve()
           else {
             const detail = stderr.trim() || stdout.trim().slice(-500)
