@@ -303,3 +303,8 @@ Record: date · what · why · alternatives rejected. One entry per meaningful c
 - 2026-12-03 · Removed `bin/*/` from `.gitignore`: Audio Lab now ships the
   Voica all-in-one binary directly in `bin/`; it no longer generates the
   per-platform build directories this pattern was added to exclude.
+- 2026-12-11 · Refreshed `bin/voica-all.com` to upstream Voica v0.0.5
+  (1,133,016 bytes; SHA-256
+  `9b81b5456e1a9ef42ae3ebf4659c2ccc89bf7949dcc351a11766f74d062afaed`).
+  The release reduces the APE size and improves extraction failure cleanup;
+  verified the asset checksum and that the binary reports `voica 0.0.5`.
